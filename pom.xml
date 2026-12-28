@@ -34,7 +34,9 @@
     <entCoreVersion>6.16.14-patched</entCoreVersion>
     <modMongoVersion>4.2.0</modMongoVersion>
     <modJsonSchemaValidatorVersion>2.2.0</modJsonSchemaValidatorVersion>
-    <entCoreLibsVersion>6.16.8-patched</entCoreLibsVersion>
+    <!-- Alignée sur entCoreVersion : un même jar ne doit pas mêler deux versions d'entcore
+         (ex. common, session et broker-* embarqués en 6.16.8-patched alors que le socle est en 6.16.14-patched). -->
+    <entCoreLibsVersion>6.16.14-patched</entCoreLibsVersion>
   </properties>
   <dependencies>
     <dependency>
