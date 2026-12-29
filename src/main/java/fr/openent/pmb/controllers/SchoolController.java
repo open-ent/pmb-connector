@@ -33,8 +33,13 @@ public class SchoolController extends ControllerHelper {
     private final SchoolService schoolService;
 
     public SchoolController() {
+        this(new DefaultSchoolService());
+    }
+
+    /** Constructeur utilisé par les tests pour substituer le service d'accès aux établissements. */
+    SchoolController(SchoolService schoolService) {
         super();
-        this.schoolService = new DefaultSchoolService();
+        this.schoolService = schoolService;
     }
 
     @Get("/schools/neo")
@@ -104,36 +109,40 @@ public class SchoolController extends ControllerHelper {
     @ResourceFilter(AdminFilter.class)
     public void updateConnection(HttpServerRequest request) {
         String schoolId = request.getParam("schoolId");
-        UserUtils.getUserInfos(eb, request, user -> {
-            if (user == null) {
-                unauthorized(request);
-                return;
-            }
-            if (isSuperAdmin(user)) {
-                RequestUtils.bodyToJson(request, connection ->
-                        schoolService.updateConnection(schoolId, connection, defaultResponseHandler(request)));
-                return;
-            }
-            // Administrateur local : vérifier qu'il agit bien sur SON établissement avant
-            // d'écrire quoi que ce soit — sans ce contrôle, AdminFilter seul autoriserait un
-            // administrateur local à modifier la connexion PMB de N'IMPORTE QUEL établissement.
-            schoolService.list(handler -> {
-                if (handler.isLeft()) {
-                    forbidden(request);
-                    return;
-                }
-                boolean owns = handler.right().getValue().stream()
-                        .map(JsonObject.class::cast)
-                        .filter(school -> String.valueOf(school.getValue("id")).equals(schoolId))
-                        .anyMatch(school -> isOwnStructure(school, user));
-                if (!owns) {
-                    forbidden(request);
-                    return;
-                }
-                RequestUtils.bodyToJson(request, connection ->
-                        schoolService.updateConnection(schoolId, connection, defaultResponseHandler(request)));
-            });
-        });
+        // Le corps est lu EN PREMIER : une fois la requête terminée il n'est plus lisible
+        // (« IllegalStateException: Request has already been read »). Lire le corps après
+        // l'appel asynchrone à la session puis à la base, comme avant, échouait dès que ces
+        // appels duraient plus que la réception du corps (PUT /pmb/schools/1/connection du
+        // 29/12/2026 à 15:49 : la connexion PMB n'était pas enregistrée).
+        RequestUtils.bodyToJson(request, connection ->
+                UserUtils.getUserInfos(eb, request, user -> {
+                    if (user == null) {
+                        unauthorized(request);
+                        return;
+                    }
+                    if (isSuperAdmin(user)) {
+                        schoolService.updateConnection(schoolId, connection, defaultResponseHandler(request));
+                        return;
+                    }
+                    // Administrateur local : vérifier qu'il agit bien sur SON établissement avant
+                    // d'écrire quoi que ce soit — sans ce contrôle, AdminFilter seul autoriserait un
+                    // administrateur local à modifier la connexion PMB de N'IMPORTE QUEL établissement.
+                    schoolService.list(handler -> {
+                        if (handler.isLeft()) {
+                            forbidden(request);
+                            return;
+                        }
+                        boolean owns = handler.right().getValue().stream()
+                                .map(JsonObject.class::cast)
+                                .filter(school -> String.valueOf(school.getValue("id")).equals(schoolId))
+                                .anyMatch(school -> isOwnStructure(school, user));
+                        if (!owns) {
+                            forbidden(request);
+                            return;
+                        }
+                        schoolService.updateConnection(schoolId, connection, defaultResponseHandler(request));
+                    });
+                }));
     }
 
     @Delete("/schools/:schoolId")
